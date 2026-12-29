@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
+    inputs:
+      keepalive:
+        description: Make the monthly keepalive commit now
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -32,3 +37,18 @@ jobs:
           git add .
           git -c user.name=profile-graph -c user.email=profile-graph@users.noreply.invalid commit -qm "Update contribution graph"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" output
+
+      # GitHub pauses scheduled workflows after 60 quiet days, so leave an empty commit about
+      # once a month. The bot is its author, so it isn't counted as a contribution.
+      - name: Keep the schedule active
+        env:
+          FORCE: ${{ inputs.keepalive }}
+        run: |
+          age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
+          if [ "$FORCE" = true ] || [ "$age" -gt $(( 30 * 86400 )) ]; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q --allow-empty -m "Keep the scheduled graph refresh active"
+            git push -q origin HEAD:main
+          else
+            echo "Last commit is $(( age / 86400 )) days old, nothing to do."
+          fi
